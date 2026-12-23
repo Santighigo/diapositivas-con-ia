@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Presentación</title>
+<!-- FUENTES -->
+<style>
+/* Marca: se cambia acá y se actualiza todo. */
+:root {
+  --fondo: #ffffff;
+  --texto: #111111;
+  --acento: #888888;
+  --fuente: system-ui, sans-serif;
+}
+
+/* Base técnica: no hace falta tocarla. */
+@page { size: 1920px 1080px; margin: 0; }
+* { box-sizing: border-box; margin: 0; }
+html, body { background: #000; }
+.slide {
+  position: relative; width: 1920px; height: 1080px; overflow: hidden;
+  background: var(--fondo); color: var(--texto); font-family: var(--fuente);
+  print-color-adjust: exact; -webkit-print-color-adjust: exact;
+  break-after: page; break-inside: avoid;
+}
+.slide:last-of-type { break-after: auto; }
+@media screen {
+  body { height: 100vh; overflow: hidden; }
+  .slide { position: absolute; left: 50%; top: 50%; visibility: hidden;
+    transform: translate(-50%, -50%) scale(var(--escala, 1)); }
+  .slide.activa { visibility: visible; }
+}
+
+/* DISEÑO */
+</style>
+</head>
+<body>
+<section class="slide">
+  <h1>Título</h1>
+</section>
+<script>
+(() => {
+  const slides = [...document.querySelectorAll(".slide")];
+  const parametros = new URLSearchParams(location.search);
+  let actual = 0;
+  const ir = (n) => {
+    actual = Math.max(0, Math.min(slides.length - 1, n));
+    slides.forEach((s, i) => s.classList.toggle("activa", i === actual));
+  };
+  const escalar = () => document.body.style.setProperty("--escala", Math.min(innerWidth / 1920, innerHeight / 1080));
+  addEventListener("resize", escalar);
+  addEventListener("keydown", (e) => {
+    if (["ArrowRight", "ArrowDown", "PageDown", " "].includes(e.key)) ir(actual + 1);
+    if (["ArrowLeft", "ArrowUp", "PageUp"].includes(e.key)) ir(actual - 1);
+  });
+  addEventListener("click", (e) => { if (!e.target.closest("a")) ir(actual + (e.clientX < innerWidth / 3 ? -1 : 1)); });
+  escalar();
+  ir(Number(parametros.get("n") || 1) - 1);
+
+  // Con ?revisar=vivo o ?revisar=leer deja la lista de problemas en el documento.
+  const modo = parametros.get("revisar");
+  if (!modo) return;
+  document.fonts.ready.then(() => {
+    const [minimo, maximo] = modo === "leer" ? [28, 60] : [36, 25];
+    const errores = [], avisos = [], familias = new Set();
+    const escala = Number(document.body.style.getPropertyValue("--escala"));
+    slides.forEach((slide, i) => {
+      const n = i + 1, borde = slide.getBoundingClientRect(), cajas = [];
+      let palabras = 0;
+      const recorrido = document.createTreeWalker(slide, NodeFilter.SHOW_TEXT);
+      while (recorrido.nextNode()) {
+        const nodo = recorrido.currentNode, texto = nodo.textContent.trim();
+        if (!texto || nodo.parentElement.closest("style, script")) continue;
+        const estilo = getComputedStyle(nodo.parentElement), corto = texto.slice(0, 30);
+        const px = parseFloat(estilo.fontSize), nota = nodo.parentElement.closest(".nota");
+        if (!nota) palabras += texto.split(/\s+/).length;
+        familias.add(estilo.fontFamily.split(",")[0].replace(/["']/g, "").trim());
+        if (px < (nota ? 24 : minimo)) avisos.push(`${n}: «${corto}» mide ${px} px (mínimo ${nota ? 24 : minimo})`);
+        if (/\p{Extended_Pictographic}/u.test(texto)) avisos.push(`${n}: hay un emoji en «${corto}»`);
+        const rango = document.createRange();
+        rango.selectNodeContents(nodo);
+        const r = rango.getBoundingClientRect(), aire = 1.5;
+        if (r.left < borde.left - aire || r.right > borde.right + aire || r.top < borde.top - aire || r.bottom > borde.bottom + aire)
+          errores.push(`${n}: «${corto}» se sale de la diapositiva`);
+        else if (Math.min(r.left - borde.left, borde.right - r.right) < 60 * escala)
+          avisos.push(`${n}: «${corto}» queda muy cerca del borde`);
+        const alto = px * escala * 0.7, medio = (r.top + r.bottom) / 2;
+        const unRenglon = rango.getClientRects().length === 1;
+        const caja = { corto, padre: nodo.parentElement, l: r.left, r: r.right,
+          t: unRenglon ? medio - alto / 2 : r.top + alto * 0.2, b: unRenglon ? medio + alto / 2 : r.bottom - alto * 0.2 };
+        for (const otra of cajas)
+          if (Math.min(caja.r, otra.r) - Math.max(caja.l, otra.l) > 1 && Math.min(caja.b, otra.b) - Math.max(caja.t, otra.t) > 1)
+            errores.push(`${n}: se enciman «${otra.corto}» y «${corto}»`);
+        cajas.push(caja);
+      }
+      if (palabras > maximo) avisos.push(`${n}: ${palabras} palabras (recomendado: hasta ${maximo})`);
+      slide.querySelectorAll("img").forEach((img) => {
+        if (!img.naturalWidth) errores.push(`${n}: no cargó la imagen ${img.getAttribute("src")}`);
+      });
+    });
+    if (familias.size > 2) errores.push(`Hay ${familias.size} tipografías: ${[...familias].join(", ")}. Máximo dos.`);
+    const salida = document.createElement("script");
+    salida.type = "application/json";
+    salida.id = "revision";
+    salida.textContent = JSON.stringify({ total: slides.length, errores, avisos, familias: [...familias] }).replace(/</g, "\\u003c");
+    document.body.append(salida);
+  });
+})();
+</script>
+</body>
+</html>
